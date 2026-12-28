@@ -21,20 +21,30 @@ KERNEL_VER = "6.6.102-5.3.1.alnx4.x86_64"
 REAL_TOOLS = ("grep", "dirname")
 
 
-def run_install_deps(root: Path, bash: str, *, build_dir_mode: str) -> subprocess.CompletedProcess[str]:
+def run_install_deps(
+    root: Path,
+    bash: str,
+    *,
+    build_dir_mode: str,
+    arch: str = "x86_64",
+    yum_log: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
     bindir = root / "bin"
     bindir.mkdir()
 
+    yum_body = "#!/bin/sh\nexit 0\n"
+    if yum_log is not None:
+        yum_body = '#!/bin/sh\nprintf "%s\\n" "$*" >> "$YUM_LOG"\nexit 0\n'
     stubs = {
         "uname": (
             "#!/bin/sh\n"
             'case "$1" in\n'
-            "  -m) echo x86_64 ;;\n"
+            f"  -m) echo {arch} ;;\n"
             f"  -r) echo {KERNEL_VER} ;;\n"
             "  *)  echo Linux ;;\n"
             "esac\n"
         ),
-        "yum": "#!/bin/sh\nexit 0\n",
+        "yum": yum_body,
     }
     for name, body in stubs.items():
         stub = bindir / name
@@ -89,6 +99,8 @@ def run_install_deps(root: Path, bash: str, *, build_dir_mode: str) -> subproces
         "LC_ALL": "C",
         "TERM": "dumb",
     }
+    if yum_log is not None:
+        env["YUM_LOG"] = str(yum_log)
     return subprocess.run(
         [bash, str(script)],
         cwd=str(root),

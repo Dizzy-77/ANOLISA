@@ -18,6 +18,58 @@ usage() {
         'Verify the Kbuild directory for the running kernel.'
 }
 
+validate_architecture() {
+    local arch=$1
+    case "$arch" in
+        x86_64|aarch64)
+            return 0
+            ;;
+        *)
+            echo "Unsupported architecture: $arch" >&2
+            echo "Supported: x86_64, aarch64" >&2
+            return 1
+            ;;
+    esac
+}
+
+verify_build_dir() {
+    local build_dir=$1
+    build_dir_issue=""
+    if [ -d "$build_dir" ] && [ -r "$build_dir" ] && [ -x "$build_dir" ] && [ -f "$build_dir/Makefile" ] && [ -r "$build_dir/Makefile" ]; then
+        echo -e "${GREEN}✓ Kernel build directory verified${NC}"
+        return 0
+    elif [ -L "$build_dir" ] && [ ! -e "$build_dir" ]; then
+        build_dir_issue="Kernel build directory symlink is broken"
+    elif [ -d "$build_dir" ] && { [ ! -r "$build_dir" ] || [ ! -x "$build_dir" ]; }; then
+        build_dir_issue="Kernel build directory is not accessible"
+    elif [ -d "$build_dir" ] && [ -L "$build_dir/Makefile" ] && [ ! -e "$build_dir/Makefile" ]; then
+        build_dir_issue="Kernel build directory has a broken Kbuild Makefile symlink"
+    elif [ -d "$build_dir" ] && [ -f "$build_dir/Makefile" ] && [ ! -r "$build_dir/Makefile" ]; then
+        build_dir_issue="Kernel build directory Kbuild Makefile is not readable"
+    elif [ -d "$build_dir" ]; then
+        build_dir_issue="Kernel build directory is missing Kbuild Makefile"
+    elif [ -e "$build_dir" ]; then
+        build_dir_issue="Kernel build path is not a directory"
+    else
+        build_dir_issue="Kernel build directory not found"
+    fi
+    echo -e "${YELLOW}⚠ ${build_dir_issue}: ${build_dir}${NC}"
+    return 1
+}
+
+report_incomplete_install() {
+    local issue=$1 build_dir=$2
+    echo "========================================"
+    echo "  Installation Incomplete"
+    echo "========================================"
+    echo ""
+    echo "${issue}:"
+    echo "  ${build_dir}"
+    echo ""
+    echo "Install the matching kernel packages (${KERNEL_PACKAGES[*]}),"
+    echo "then run './check-env.sh' to verify the environment."
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage; exit 0 ;;
@@ -47,6 +99,7 @@ if [[ ! "$ARCH" =~ ^[A-Za-z0-9._-]+$ ]]; then
     echo "Error: invalid host architecture from uname -m: '$ARCH'" >&2
     exit 1
 fi
+validate_architecture "$ARCH" || exit 1
 
 if ! KERNEL_VER=$(LC_ALL=C uname -r 2>/dev/null); then
     echo "Error: failed to detect running kernel version (uname -r failed)." >&2
@@ -103,57 +156,16 @@ echo ""
 # Verify installation
 echo "Verifying installation..."
 BUILD_DIR="/lib/modules/$KERNEL_VER/build"
-build_dir_ready=1
-build_dir_issue=""
-if [ -d "$BUILD_DIR" ] && [ -r "$BUILD_DIR" ] && [ -x "$BUILD_DIR" ] && [ -f "$BUILD_DIR/Makefile" ] && [ -r "$BUILD_DIR/Makefile" ]; then
-    echo -e "${GREEN}✓ Kernel build directory verified${NC}"
-elif [ -L "$BUILD_DIR" ] && [ ! -e "$BUILD_DIR" ]; then
-    build_dir_issue="Kernel build directory symlink is broken"
-    echo -e "${YELLOW}⚠ ${build_dir_issue}: $BUILD_DIR${NC}"
-    build_dir_ready=0
-elif [ -d "$BUILD_DIR" ] && { [ ! -r "$BUILD_DIR" ] || [ ! -x "$BUILD_DIR" ]; }; then
-    build_dir_issue="Kernel build directory is not accessible"
-    echo -e "${YELLOW}⚠ ${build_dir_issue}: $BUILD_DIR${NC}"
-    build_dir_ready=0
-elif [ -d "$BUILD_DIR" ] && [ -L "$BUILD_DIR/Makefile" ] && [ ! -e "$BUILD_DIR/Makefile" ]; then
-    build_dir_issue="Kernel build directory has a broken Kbuild Makefile symlink"
-    echo -e "${YELLOW}⚠ ${build_dir_issue}: $BUILD_DIR${NC}"
-    build_dir_ready=0
-elif [ -d "$BUILD_DIR" ] && [ -f "$BUILD_DIR/Makefile" ] && [ ! -r "$BUILD_DIR/Makefile" ]; then
-    build_dir_issue="Kernel build directory Kbuild Makefile is not readable"
-    echo -e "${YELLOW}⚠ ${build_dir_issue}: $BUILD_DIR${NC}"
-    build_dir_ready=0
-elif [ -d "$BUILD_DIR" ]; then
-    build_dir_issue="Kernel build directory is missing Kbuild Makefile"
-    echo -e "${YELLOW}⚠ ${build_dir_issue}: $BUILD_DIR${NC}"
-    build_dir_ready=0
-elif [ -e "$BUILD_DIR" ]; then
-    build_dir_issue="Kernel build path is not a directory"
-    echo -e "${YELLOW}⚠ ${build_dir_issue}: $BUILD_DIR${NC}"
-    build_dir_ready=0
-else
-    build_dir_issue="Kernel build directory not found"
-    echo -e "${YELLOW}⚠ ${build_dir_issue}: $BUILD_DIR${NC}"
-    build_dir_ready=0
-fi
-
-echo ""
-if [ "$build_dir_ready" -ne 1 ]; then
+if ! verify_build_dir "$BUILD_DIR"; then
+    echo ""
     # Package installation can succeed while the build
     # directory is still absent (no matching package, a custom kernel, or a
     # container without /lib/modules). Claiming completion here sends the user
     # to a build that cannot work, so fail the way check-env/setup/verify-env do.
-    echo "========================================"
-    echo "  Installation Incomplete"
-    echo "========================================"
-    echo ""
-    echo "${build_dir_issue}:"
-    echo "  $BUILD_DIR"
-    echo ""
-    echo "Install the matching kernel packages (${KERNEL_PACKAGES[*]}),"
-    echo "then run './check-env.sh' to verify the environment."
+    report_incomplete_install "$build_dir_issue" "$BUILD_DIR"
     exit 1
 fi
+echo ""
 echo "========================================"
 echo "  Installation Complete!"
 echo "========================================"
