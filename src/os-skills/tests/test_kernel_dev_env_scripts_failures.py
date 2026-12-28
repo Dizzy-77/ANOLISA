@@ -521,5 +521,15 @@ class TestInstallDepsFailures(unittest.TestCase):
                 self.assertNotIn("Installation Complete!", proc.stdout)
 
 
+    def test_next_step_hint_points_to_check_env_beside_the_script(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            proc = run_install(root, self.bash)
+            expected = str(root / "check-env.sh")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(f"Run '{expected}' to verify the environment.", proc.stdout)
+        self.assertNotIn("'./check-env.sh'", proc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

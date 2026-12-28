@@ -152,5 +152,24 @@ class TestKernelDevInstallDeps(unittest.TestCase):
         self.assertIn(f"kernel-headers-{KERNEL_VER}", proc.stdout)
 
 
+    def test_next_step_hint_points_to_check_env_beside_the_script(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            proc = run_install_deps(root, self.bash, build_dir_mode="missing")
+            expected = f"{root}/check-env.sh"
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(f"then run '{expected}' to verify the environment.", proc.stdout)
+        self.assertNotIn("'./check-env.sh'", proc.stdout)
+
+    def test_complete_hint_points_to_check_env_beside_the_script(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            proc = run_install_deps(root, self.bash, build_dir_mode="valid_symlink")
+            expected = f"{root}/check-env.sh"
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(f"Run '{expected}' to verify the environment.", proc.stdout)
+        self.assertNotIn("'./check-env.sh'", proc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

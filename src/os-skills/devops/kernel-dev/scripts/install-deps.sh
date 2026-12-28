@@ -8,7 +8,21 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
+resolve_script_dir() {
+    local source="${BASH_SOURCE[0]}" dir
+    dir="$(dirname -- "$source")"
+    [ -n "$dir" ] || dir="."
+    printf '%s\n' "$dir"
+}
+
+hint_path_for() {
+    local dir="$1" name="$2"
+    printf '%s/%s\n' "${dir%/}" "$name"
+}
+
 OS_RELEASE_FILE="/etc/os-release"
+SCRIPT_DIR="$(resolve_script_dir)"
+CHECK_ENV_HINT="$(hint_path_for "$SCRIPT_DIR" check-env.sh)"
 
 usage() {
     printf '%s\n' \
@@ -29,7 +43,7 @@ while [ $# -gt 0 ]; do
 done
 
 # shellcheck source-path=SCRIPTDIR source=packages.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/packages.sh"
+source "$SCRIPT_DIR/packages.sh"
 
 echo "========================================"
 echo "  Installing Kernel Development Dependencies"
@@ -151,7 +165,7 @@ if [ "$build_dir_ready" -ne 1 ]; then
     echo "  $BUILD_DIR"
     echo ""
     echo "Install the matching kernel packages (${KERNEL_PACKAGES[*]}),"
-    echo "then run './check-env.sh' to verify the environment."
+    echo "then run '$CHECK_ENV_HINT' to verify the environment."
     exit 1
 fi
 echo "========================================"
@@ -159,4 +173,4 @@ echo "  Installation Complete!"
 echo "========================================"
 echo ""
 echo "You can now compile kernel modules."
-echo "Run './check-env.sh' to verify the environment."
+echo "Run '$CHECK_ENV_HINT' to verify the environment."
