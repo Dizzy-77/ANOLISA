@@ -94,8 +94,14 @@ terminal-runner/
 ```bash
 git clone https://github.com/agentic-os-org/ANOLISA.git anolisa
 cd anolisa/benchmark/terminal-runner
+./scripts/setup.sh --help   # print usage and environment variables
 ./scripts/setup.sh
 ```
+
+`-h`/`--help` prints usage and environment variables and exits 0 before any
+clone, checkout, or venv work. All arguments are validated first, so `--help`
+combined with an unknown argument (for example `--help --bogus`) exits 2 with
+usage on stderr. See [SETUP.md](SETUP.md) for defaults and ref validation.
 
 `setup.sh` does:
 1. Checks Python version — if < 3.12, auto-detects conda (Miniconda/Anaconda) and creates a 3.12 environment (env name configurable via `CONDA_ENV_NAME`, default `terminal-runner-py312`)

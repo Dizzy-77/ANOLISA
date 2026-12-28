@@ -94,8 +94,13 @@ terminal-runner/
 ```bash
 git clone https://github.com/agentic-os-org/ANOLISA.git anolisa
 cd anolisa/benchmark/terminal-runner
+./scripts/setup.sh --help   # 打印用法和环境变量
 ./scripts/setup.sh
 ```
+
+`-h`/`--help` 会打印用法和环境变量，并在任何克隆、checkout 或 venv 操作前以 0 退出。
+脚本会先校验全部参数，因此 `--help` 与未知参数组合（例如 `--help --bogus`）会以状态码 2
+退出并在 stderr 打印用法。默认值和 ref 校验规则见 [SETUP.md](SETUP.md)。
 
 `setup.sh` 做了什么：
 1. 检查 Python 版本 — 若 < 3.12，自动检测 conda（Miniconda/Anaconda）并创建 3.12 环境（环境名可通过 `CONDA_ENV_NAME` 配置，默认 `terminal-runner-py312`）
