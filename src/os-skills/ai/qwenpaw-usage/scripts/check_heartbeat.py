@@ -18,6 +18,7 @@ DOW_FIELD_RE = re.compile(r"^(?:[\d*\-/,]+|" + DOW_NAMED + r"(?:-" + DOW_NAMED +
 CRON_FIELD_RANGES = (("minute", 0, 59), ("hour", 0, 23), ("day", 1, 31), ("month", 1, 12))
 CRON_DOW_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 TRUE_STRINGS = frozenset(("1", "on", "t", "true", "y", "yes"))
+AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 FALSE_STRINGS = frozenset(("0", "off", "f", "false", "n", "no"))
 _UNREADABLE = object()
 _OVERFLOW = object()
@@ -225,16 +226,53 @@ def _read_json(path, problems):
         return _UNREADABLE
 
 
+def _agent_workspace(root, agent_id):
+    """Return the agent workspace path, refusing ids that leave workspaces/."""
+    if not isinstance(agent_id, str) or not agent_id:
+        raise ValueError("agent id must not be empty")
+    if agent_id in (".", "..") or AGENT_ID_RE.fullmatch(agent_id) is None:
+        raise ValueError(
+            "agent id %r must be a single path segment (letters, digits, ., _, -)"
+            % (agent_id,)
+        )
+    workspaces = os.path.abspath(os.path.join(root, "workspaces"))
+    workspace = os.path.abspath(os.path.join(workspaces, agent_id))
+    if os.path.commonpath((workspaces, workspace)) != workspaces:
+        raise ValueError("agent id %r escapes the workspace root" % (agent_id,))
+    return workspace
+
+
+def _heartbeat_filename(environ):
+    """Return the HEARTBEAT file name, rejecting path components."""
+    filename = environ.get("QWENPAW_HEARTBEAT_FILE", "HEARTBEAT.md")
+    if (
+        not isinstance(filename, str)
+        or not filename
+        or filename in (".", "..")
+        or "/" in filename
+        or "\\" in filename
+        or ":" in filename
+    ):
+        raise ValueError(
+            "QWENPAW_HEARTBEAT_FILE must be a single file name: %r" % (filename,)
+        )
+    return filename
+
+
 def check_heartbeat(working_dir, agent_id, environ=None):
     """Return (problems, info) for one agent's heartbeat configuration."""
     env = os.environ if environ is None else environ
     root = os.path.expanduser(working_dir)
-    workspace = os.path.join(root, "workspaces", agent_id)
-    filename = env.get("QWENPAW_HEARTBEAT_FILE", "HEARTBEAT.md")
+    warnings = []
+    try:
+        workspace = _agent_workspace(root, agent_id)
+        filename = _heartbeat_filename(env)
+    except ValueError as exc:
+        info = {"workspace": "", "heartbeat_file": "", "agent_json": "", "heartbeat": None, "warnings": warnings}
+        return [str(exc)], info
     heartbeat_file = os.path.join(workspace, filename)
     agent_json = os.path.join(workspace, "agent.json")
     problems = []
-    warnings = []
     info = {"workspace": workspace, "heartbeat_file": heartbeat_file, "agent_json": agent_json, "heartbeat": None, "warnings": warnings}
     if not os.path.isfile(heartbeat_file):
         problems.append("%s not found; QwenPaw reads it from the agent workspace" % heartbeat_file)

@@ -468,5 +468,37 @@ class CheckerTests(unittest.TestCase):
             self.assertIn("Heartbeat will NOT run:", res.stdout)
 
 
+    def test_agent_id_with_path_separators_is_rejected(self):
+        escaped = self.root / "escaped"
+        _write(escaped / "HEARTBEAT.md", "- escaped\n")
+        _write(escaped / "agent.json", json.dumps({"heartbeat": {"enabled": True, "every": "1h"}}))
+        for agent_id in ("../escaped", "..", ".", "a/b", "", "a\\b"):
+            with self.subTest(agent_id=agent_id):
+                result = self.run_workspace_cli(
+                    "--working-dir", str(self.root), "--agent-id", agent_id
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("agent id", result.stdout)
+                self.assertNotIn("Heartbeat is enabled", result.stdout)
+
+    def test_heartbeat_file_environment_variable_stays_in_workspace(self):
+        _write(self.root / "secret.md", "- leaked\n")
+        env = dict(os.environ, QWENPAW_HEARTBEAT_FILE="../secret.md")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--working-dir", str(self.root), "--agent-id", "default"],
+            cwd=self.root, env=env, capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("QWENPAW_HEARTBEAT_FILE", result.stdout)
+        self.assertNotIn("Heartbeat is enabled", result.stdout)
+
+    def test_valid_agent_id_still_reports_a_valid_workspace(self):
+        result = self.run_workspace_cli(
+            "--working-dir", str(self.root), "--agent-id", "default"
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(str(self.workspace.resolve()), result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
