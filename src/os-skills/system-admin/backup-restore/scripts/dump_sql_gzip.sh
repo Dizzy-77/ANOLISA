@@ -2,18 +2,55 @@
 # SPDX-License-Identifier: Apache-2.0
 # Publish a private SQL archive only when both sides of the pipeline succeed.
 set -euo pipefail
+set -m
 
 tmp=""
 pipe_dir=""
 dump_pid=""
 gzip_pid=""
+TERM_GRACE_SECONDS="${TERM_GRACE_SECONDS:-5}"
+
+validate_term_grace() {
+    case "$TERM_GRACE_SECONDS" in
+        ''|*[!0-9]*)
+            echo 'dump_sql_gzip: TERM_GRACE_SECONDS must be a positive integer' >&2
+            return 2
+            ;;
+    esac
+    if (( 10#$TERM_GRACE_SECONDS < 1 )); then
+        echo 'dump_sql_gzip: TERM_GRACE_SECONDS must be a positive integer' >&2
+        return 2
+    fi
+}
+
+signal_stage() {
+    local pid=$1 signal=$2
+    [ -n "$pid" ] || return 0
+    kill "-$signal" -- "-$pid" 2>/dev/null || true
+}
+
+kill_after_grace() {
+    local pid=$1
+    sleep "$TERM_GRACE_SECONDS"
+    kill -KILL -- "-$pid" 2>/dev/null || true
+}
 
 stop_active_pipeline() {
     # Signal both stages before waiting so neither stays blocked on the FIFO
     # while the other shuts down. Send TERM (not INT, which POSIX ignores for
-    # backgrounded commands).
-    [ -n "$dump_pid" ] && kill -TERM "$dump_pid" 2>/dev/null || true
-    [ -n "$gzip_pid" ] && kill -TERM "$gzip_pid" 2>/dev/null || true
+    # backgrounded commands), then escalate to KILL if a stage ignores TERM.
+    local dump_watchdog=""
+    local gzip_watchdog=""
+    signal_stage "$dump_pid" TERM
+    signal_stage "$gzip_pid" TERM
+    if [ -n "$dump_pid" ]; then
+        kill_after_grace "$dump_pid" &
+        dump_watchdog=$!
+    fi
+    if [ -n "$gzip_pid" ]; then
+        kill_after_grace "$gzip_pid" &
+        gzip_watchdog=$!
+    fi
     if [ -n "$dump_pid" ]; then
         wait "$dump_pid" 2>/dev/null || true
         dump_pid=""
@@ -21,6 +58,14 @@ stop_active_pipeline() {
     if [ -n "$gzip_pid" ]; then
         wait "$gzip_pid" 2>/dev/null || true
         gzip_pid=""
+    fi
+    if [ -n "$dump_watchdog" ]; then
+        kill -KILL -- "-$dump_watchdog" 2>/dev/null || true
+        wait "$dump_watchdog" 2>/dev/null || true
+    fi
+    if [ -n "$gzip_watchdog" ]; then
+        kill -KILL -- "-$gzip_watchdog" 2>/dev/null || true
+        wait "$gzip_watchdog" 2>/dev/null || true
     fi
 }
 
@@ -50,6 +95,7 @@ case "$1" in
     mysqldump|mariadb-dump|pg_dump|pg_dumpall) ;;
     *) echo "Unsupported SQL dump command: $1" >&2; exit 2 ;;
 esac
+validate_term_grace || exit $?
 
 publish_dump() {
     local archive=$1 destination=$2 bytes

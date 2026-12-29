@@ -43,6 +43,16 @@ def _write_stub(bin_dir: Path, name: str, body: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 @unittest.skipUnless(os.name == "posix" and BASH, "requires POSIX and Bash")
 class DumpSqlGzipSignalTests(unittest.TestCase):
     """Verify HUP/INT/TERM stop dump and gzip, remove temp files, and keep status."""
@@ -51,6 +61,7 @@ class DumpSqlGzipSignalTests(unittest.TestCase):
         self, root: Path, sig: signal.Signals, *, dump_cmd: str = "mysqldump",
         dump_body: str = BLOCKING_DUMP, gzip_body: str = BLOCKING_GZIP,
         wait_for: tuple[str, ...] = ("dump_ready", "gzip_ready"),
+        term_grace: str = "1",
     ) -> tuple[int, str, str, list[str], Path, Path]:
         bin_dir, out_dir, tmp_dir = root / "bin", root / "out", root / "tmp"
         for d in (bin_dir, out_dir, tmp_dir):
@@ -61,7 +72,8 @@ class DumpSqlGzipSignalTests(unittest.TestCase):
         env = {
             "HOME": str(root), "TMPDIR": str(tmp_dir), "PATH": f"{bin_dir}:/usr/bin:/bin",
             "LOG_FILE": str(log_file), "DUMP_READY": str(root / "dump_ready"),
-            "GZIP_READY": str(root / "gzip_ready"),
+            "GZIP_READY": str(root / "gzip_ready"), "TERM_GRACE_SECONDS": term_grace,
+            "CHILD_PID_FILE": str(root / "child.pid"),
         }
         proc = subprocess.Popen(
             [BASH, str(SCRIPT), str(out_dir / "backup.sql.gz"), dump_cmd, "myapp"],
@@ -125,6 +137,81 @@ class DumpSqlGzipSignalTests(unittest.TestCase):
                 self.assertEqual(rc, 143, stdout + stderr)
                 self.assertTrue({"dump_stopped", "gzip_stopped"}.issubset(events), events)
                 self.assertEqual((list(out_dir.iterdir()), list(tmp_dir.iterdir())), ([], []))
+
+    def test_signals_escalate_when_dump_ignores_term(self) -> None:
+        ignoring_dump = (
+            'printf "dump_started\\n" >> "$LOG_FILE"\n'
+            'printf "partial SQL\\n"\n'
+            'trap "" TERM\n'
+            ': > "$DUMP_READY"\n'
+            'exec sleep 30\n'
+        )
+        for sig, expected_rc in ((signal.SIGHUP, 129), (signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            with self.subTest(signal=sig.name), tempfile.TemporaryDirectory() as tmpdir:
+                rc, stdout, stderr, events, out_dir, tmp_dir = self._run_and_signal(
+                    Path(tmpdir), sig, dump_body=ignoring_dump,
+                )
+                self.assertEqual(rc, expected_rc, stdout + stderr)
+                self.assertIn("dump_started", events)
+                self.assertIn("gzip_stopped", events)
+                self.assertEqual((list(out_dir.iterdir()), list(tmp_dir.iterdir())), ([], []))
+
+    def test_sigterm_escalates_when_gzip_ignores_term(self) -> None:
+        ignoring_gzip = (
+            'printf "gzip_started\\n" >> "$LOG_FILE"\n'
+            'trap "" TERM\n'
+            ': > "$GZIP_READY"\n'
+            'exec sleep 30\n'
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rc, stdout, stderr, events, out_dir, tmp_dir = self._run_and_signal(
+                Path(tmpdir), signal.SIGTERM, gzip_body=ignoring_gzip,
+            )
+            self.assertEqual(rc, 143, stdout + stderr)
+            self.assertIn("gzip_started", events)
+            self.assertIn("dump_stopped", events)
+            self.assertEqual((list(out_dir.iterdir()), list(tmp_dir.iterdir())), ([], []))
+
+    def test_sigterm_kills_stage_descendants(self) -> None:
+        descendant_dump = (
+            'printf "dump_started\\n" >> "$LOG_FILE"\n'
+            'printf "partial SQL\\n"\n'
+            'trap "" TERM\n'
+            'sleep 30 &\n'
+            'echo $! > "$CHILD_PID_FILE"\n'
+            ': > "$DUMP_READY"\n'
+            'wait\n'
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            rc, stdout, stderr, events, out_dir, tmp_dir = self._run_and_signal(
+                root, signal.SIGTERM, dump_body=descendant_dump,
+            )
+            self.assertEqual(rc, 143, stdout + stderr)
+            self.assertIn("dump_started", events)
+            self.assertIn("gzip_stopped", events)
+            child_pid = int((root / "child.pid").read_text(encoding="utf-8").strip())
+            deadline = time.monotonic() + 3.0
+            try:
+                while _pid_alive(child_pid) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertFalse(_pid_alive(child_pid), f"descendant {child_pid} survived")
+            finally:
+                if _pid_alive(child_pid):
+                    os.kill(child_pid, signal.SIGKILL)
+            self.assertEqual((list(out_dir.iterdir()), list(tmp_dir.iterdir())), ([], []))
+
+    def test_responsive_stages_do_not_wait_for_grace_period(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            started = time.monotonic()
+            rc, stdout, stderr, events, out_dir, tmp_dir = self._run_and_signal(
+                Path(tmpdir), signal.SIGTERM, term_grace="37",
+            )
+            elapsed = time.monotonic() - started
+            self.assertEqual(rc, 143, stdout + stderr)
+            self.assertLess(elapsed, 5.0, f"cleanup waited {elapsed:.1f}s for grace period")
+            self.assertTrue({"dump_stopped", "gzip_stopped"}.issubset(events), events)
+            self.assertEqual((list(out_dir.iterdir()), list(tmp_dir.iterdir())), ([], []))
 
     def test_pipeline_failure_statuses_preserved_and_temp_cleaned(self) -> None:
         for label, dump_rc, gzip_rc, expected_rc in (
