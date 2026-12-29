@@ -327,6 +327,22 @@ class DatasetConfig(BaseModel):
     def validate_nonblank_text(cls, value: str) -> str:
         return _validate_nonblank_text(value)
 
+    @field_validator("slice_range")
+    @classmethod
+    def validate_slice_range(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return value
+        parts = value.split(":")
+        if len(parts) != 2 or (not parts[0] and not parts[1]):
+            raise ValueError("slice_range must have integer <start>:<end> bounds")
+        for part in parts:
+            if part:
+                try:
+                    int(part)
+                except ValueError as exc:
+                    raise ValueError("slice_range bounds must be integers") from exc
+        return value
+
     @field_validator("subset")
     @classmethod
     def expand_subset_home(cls, value: str) -> str:

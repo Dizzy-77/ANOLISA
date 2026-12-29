@@ -50,6 +50,26 @@ def _agent_help() -> str:
     return f"Agent name. Available: {', '.join(list_available_agent_names())}"
 
 
+def _validate_slice_range(value: str | None) -> None:
+    """Reject malformed --slice bounds before any environment or dataset work."""
+    if value is None or not value.strip():
+        return
+    parts = value.split(":")
+    if len(parts) != 2 or (not parts[0] and not parts[1]):
+        raise CommandUsageError(
+            f"Invalid --slice: expected '<start>:<end>' with integer bounds, got {value!r}"
+        )
+    for part in parts:
+        if not part:
+            continue
+        try:
+            int(part)
+        except ValueError as exc:
+            raise CommandUsageError(
+                f"Invalid --slice: expected integer bounds, got {value!r}"
+            ) from exc
+
+
 @app.callback()
 def main() -> None:
     pass
@@ -137,6 +157,7 @@ def run(
 ) -> None:
     """Run SWE-bench evaluation with the specified agent."""
     try:
+        _validate_slice_range(slice_range)
         report = run_instances_command(
             agent=agent,
             subset=subset,
