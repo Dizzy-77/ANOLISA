@@ -6,6 +6,7 @@ INITRAMFS_CMD="${MDADM_INITRAMFS_CMD:-dracut -f}"
 TMP_MERGED=""
 TMP_STAGE=""
 TMP_BACKUP=""
+TMP_SCAN=""
 ACTIVE_PID=""
 
 SUDO_CMD=()
@@ -105,6 +106,10 @@ cleanup_temp_files() {
   trap '' HUP INT TERM
   set +e
   stop_active_child
+  if [ -n "$TMP_SCAN" ]; then
+    rm -f -- "$TMP_SCAN" || true
+    TMP_SCAN=""
+  fi
   if [ -n "$TMP_BACKUP" ]; then
     run_privileged rm -f -- "$TMP_BACKUP" || true
     TMP_BACKUP=""
@@ -176,8 +181,16 @@ check_array_names() {
 
 write_config() {
   local config_file="$1"
-  local scan
-  scan=$(run_privileged mdadm --detail --scan)
+  local scan scan_file
+  scan_file=$(mktemp)
+  TMP_SCAN="$scan_file"
+  # Run the scan asynchronously under wait so HUP/INT/TERM traps fire
+  # immediately instead of waiting for a slow mdadm --detail --scan.
+  ${SUDO_CMD[@]+"${SUDO_CMD[@]}"} mdadm --detail --scan > "$scan_file" &
+  wait_active_child
+  scan=$(< "$scan_file")
+  rm -f -- "$scan_file"
+  TMP_SCAN=""
   if [ -z "$scan" ]; then
     echo "No mdadm arrays found" >&2
     return 1
