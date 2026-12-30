@@ -3485,6 +3485,17 @@ def parse_args():
         if _has_path_control_chars(value):
             parser.error(f"{flag} must not contain control characters")
 
+    raw_package = args.openclaw_package
+    package = raw_package.strip()
+    if not package or package.startswith("-") or any(
+        _is_control_char(ch) for ch in raw_package
+    ):
+        parser.error(
+            "--openclaw-package must be a non-empty npm package spec without "
+            "a leading '-' or control characters"
+        )
+    args.openclaw_package = package
+
     return args
 
 
