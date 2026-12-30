@@ -612,6 +612,32 @@ class CheckerTests(unittest.TestCase):
             self.assertEqual(res.stderr, "")
             self.assertIn("Heartbeat will NOT run:", res.stdout)
 
+    def test_profile_workspace_override_matches_qwenpaw_config_layer(self):
+        custom = self.root / "custom-default"
+        _write(custom / "HEARTBEAT.md", "- profile check\n")
+        _write(
+            custom / "agent.json",
+            json.dumps({"heartbeat": {"enabled": True, "every": "2h"}}),
+        )
+        _write(
+            self.root / "config.json",
+            json.dumps({
+                "agents": {
+                    "profiles": {
+                        "default": {"id": "default", "workspace_dir": str(custom)}
+                    }
+                }
+            }),
+        )
+        problems, info = self.mod.check_heartbeat(str(self.root), "default")
+        self.assertEqual(problems, [])
+        self.assertEqual(info["heartbeat_file"], str(custom / "HEARTBEAT.md"))
+        self.assertEqual(info["heartbeat"]["every"], "2h")
+        (self.root / "config.json").unlink()
+        problems, info = self.mod.check_heartbeat(str(self.root), "default")
+        self.assertEqual(problems, [])
+        self.assertEqual(info["workspace"], str(self.workspace))
+
 
 if __name__ == "__main__":
     unittest.main()

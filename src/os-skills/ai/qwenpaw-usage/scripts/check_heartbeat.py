@@ -263,9 +263,31 @@ def _validate_workspace_inputs(agent_id, filename):
     return problems
 
 
-def _workspace_paths(root, agent_id, filename):
+def _load_root_config(root):
+    """Return QwenPaw's root config.json object, or an empty dict."""
+    data = _read_json(os.path.join(root, "config.json"), [])
+    return data if isinstance(data, dict) else {}
+
+
+def _agent_profiles(config):
+    """Return the agents.profiles mapping, or None when config does not define it."""
+    agents = config.get("agents")
+    profiles = agents.get("profiles") if isinstance(agents, dict) else None
+    return profiles if isinstance(profiles, dict) else None
+
+
+def _profile_workspace(root, agent_id, profiles):
+    """Match load_agent_config(): the profile workspace_dir, else the default."""
+    profile = profiles.get(agent_id) if isinstance(profiles, dict) else None
+    workspace_dir = profile.get("workspace_dir") if isinstance(profile, dict) else None
+    if isinstance(workspace_dir, str) and workspace_dir:
+        return os.path.expanduser(workspace_dir)
+    return os.path.join(root, "workspaces", agent_id)
+
+
+def _workspace_paths(root, agent_id, filename, profiles=None):
     """Build the workspace, heartbeat, and agent config paths."""
-    workspace = os.path.join(root, "workspaces", agent_id)
+    workspace = _profile_workspace(root, agent_id, profiles)
     return (
         workspace,
         os.path.join(workspace, filename),
@@ -288,8 +310,15 @@ def check_heartbeat(working_dir, agent_id, environ=None):
             "heartbeat": None,
             "warnings": warnings,
         }
-    workspace, heartbeat_file, agent_json = _workspace_paths(root, agent_id, filename)
+    config = _load_root_config(root)
+    profiles = _agent_profiles(config)
+    workspace, heartbeat_file, agent_json = _workspace_paths(root, agent_id, filename, profiles)
     info = {"workspace": workspace, "heartbeat_file": heartbeat_file, "agent_json": agent_json, "heartbeat": None, "warnings": warnings}
+    if profiles is not None and agent_id not in profiles:
+        problems.append(
+            "agent %r is not listed in config.json agents.profiles; QwenPaw cannot load its heartbeat"
+            % (agent_id,)
+        )
     if not os.path.isfile(heartbeat_file):
         problems.append("%s not found; QwenPaw reads it from the agent workspace" % heartbeat_file)
     else:
@@ -316,13 +345,10 @@ def check_heartbeat(working_dir, agent_id, environ=None):
                     warnings.extend(heartbeat_warnings)
             else:
                 problems.append("%s must contain a JSON object" % agent_json)
-    legacy = os.path.join(root, "config.json")
-    if os.path.isfile(legacy):
-        data = _read_json(legacy, [])
-        agents = data.get("agents") if isinstance(data, dict) else None
-        defaults = agents.get("defaults") if isinstance(agents, dict) else None
-        if isinstance(defaults, dict) and defaults.get("heartbeat") is not None:
-            info["legacy_heartbeat"] = True
+    agents = config.get("agents")
+    defaults = agents.get("defaults") if isinstance(agents, dict) else None
+    if isinstance(defaults, dict) and defaults.get("heartbeat") is not None:
+        info["legacy_heartbeat"] = True
     return problems, info
 
 

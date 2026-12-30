@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Pin the qwenpaw-usage heartbeat docs to QwenPaw's HeartbeatConfig.
 
-QwenPaw reads HEARTBEAT.md from <QWENPAW_WORKING_DIR>/workspaces/<agent_id>/
-and runs heartbeat only when agent.json sets heartbeat.enabled=true.
+QwenPaw reads HEARTBEAT.md from the profile workspace_dir in config.json
+(default <QWENPAW_WORKING_DIR>/workspaces/<agent_id>/) and runs heartbeat
+only when agent.json sets heartbeat.enabled=true.
 Assertions anchor on schema values and JSON examples so rewording the
 surrounding prose does not break them.
 """
@@ -98,8 +99,13 @@ class HeartbeatDocsTests(unittest.TestCase):
         self.assertIn("--agent-id", text)
         self.assertIn("QWENPAW_HEARTBEAT_FILE", text)
         self.assertIn("workspaces/", text)
-        self.assertIn("单个目录名", text)
+        self.assertIn("单个名称", text)
         self.assertIn("路径分隔符", text)
+
+    def test_checker_documents_profile_workspace_override(self):
+        text = _text()
+        self.assertIn("agents.profiles.<agent_id>.workspace_dir", text)
+        self.assertIn("workspaces/<agent_id>", text)
 
     def test_heartbeat_vs_cron_table_lists_inbox_delivery(self):
         tables = [
