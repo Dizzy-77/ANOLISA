@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import pytest
 
-from ce_runner.session_files import valid_session_id
+from ce_runner.session_files import SessionSnapshot, valid_session_id
 
 
 @pytest.mark.parametrize(
@@ -29,6 +29,41 @@ def test_valid_session_id_rejects_dot_and_windows_invalid_chars(bad_id: str) -> 
     assert valid_session_id(bad_id) is False
 
 
+@pytest.mark.parametrize(
+    "bad_id",
+    [
+        "nul",
+        "NUL",
+        "con",
+        "prn",
+        "aux",
+        "com1",
+        "COM9",
+        "lpt1",
+        "LPT9",
+        "nul.txt",
+        "con.session",
+    ],
+)
+def test_valid_session_id_rejects_windows_device_names(bad_id: str) -> None:
+    assert valid_session_id(bad_id) is False
+
+
 @pytest.mark.parametrize("good_id", ["claweval-T001-1700000000", "session_abc.1"])
 def test_valid_session_id_accepts_safe_ids(good_id: str) -> None:
     assert valid_session_id(good_id) is True
+
+
+@pytest.mark.parametrize(
+    "good_id",
+    ["nul1", "console", "auxiliary", "com10", "lpt0", "aux-1"],
+)
+def test_valid_session_id_accepts_names_that_only_resemble_devices(good_id: str) -> None:
+    assert valid_session_id(good_id) is True
+
+
+def test_session_snapshot_never_resolves_a_device_session_id(tmp_path) -> None:
+    snapshot = SessionSnapshot(tmp_path)
+    assert snapshot._direct("nul") is None
+    assert snapshot.by_id("nul") == ""
+    assert snapshot.cli_fallback("nul", allow_generated=True, first_turn=True) == ""

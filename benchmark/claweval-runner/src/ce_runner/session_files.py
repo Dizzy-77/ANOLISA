@@ -70,6 +70,23 @@ def read_session_id(path: Path) -> str:
     return ""
 
 
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{index}" for index in range(1, 10)),
+        *(f"LPT{index}" for index in range(1, 10)),
+    }
+)
+
+
+def _is_windows_reserved_name(session_id: str) -> bool:
+    """Reject names Windows binds to a device, with or without an extension."""
+    return session_id.split(".", 1)[0].upper() in _WINDOWS_RESERVED_NAMES
+
+
 def valid_session_id(session_id: object) -> bool:
     """Reject IDs that cannot name a direct <sessionId>.jsonl transcript."""
     return (
@@ -80,6 +97,7 @@ def valid_session_id(session_id: object) -> bool:
         and session_id.isprintable()
         and not any(char in session_id for char in '/\\:<>\"|?*')
         and not session_id.endswith(".trajectory")
+        and not _is_windows_reserved_name(session_id)
     )
 
 
