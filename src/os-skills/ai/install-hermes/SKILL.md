@@ -450,6 +450,7 @@ hermes          # 启动对话验证
 
 > 通过 `--hermes-home <PATH>` 指定自定义数据目录时，若未单独传入 `--dir` 或 `HERMES_INSTALL_DIR`，源码默认检出至 `<PATH>/hermes-agent`，且安装过程中的子命令（技能同步、配置向导、网关及插件脚本）均继承解析后的 `HERMES_HOME`。
 > `--dir`、`--hermes-home` 以及 `HERMES_HOME` / `HERMES_INSTALL_DIR` 中以 `~` 或 `~/` 开头的值会按 `$HOME` 展开（例如 `--dir "~/hermes"` 安装到 `$HOME/hermes`）；其他相对路径仍相对当前工作目录解析。
+> `--branch` 的值按 Git 分支名规则提前检查：以 `-` 开头、包含空白/控制字符，或包含 Git 禁止的字符与形状（`..`、`@{`、`~`、`^`、`:`、`?`、`*`、`[`、`\`，以及首尾 `/`、`.lock` 结尾、`//` 等）时会以退出码 1 报错，避免 `git checkout` 把 `-f` 之类的值当作 Git 选项执行。
 
 安装脚本退出后，当前终端仍沿用原来的环境。若安装时指定了 `--hermes-home "$HOME/team data"`，上表中的配置文件就位于 `$HOME/team data/config.yaml`。编辑时请复制安装摘要中的完整命令，保留开头的 `HERMES_HOME` 赋值，例如 `HERMES_HOME="$HOME/team data" hermes config edit`。
 

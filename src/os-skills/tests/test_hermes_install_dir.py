@@ -150,6 +150,49 @@ clone_repo
                     self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                     self.assertIn(f"{flag} requires a non-empty value", result.stderr.decode("utf-8"))
 
+    def test_rejects_option_like_branch_names(self) -> None:
+        source = SCRIPT.read_text(encoding="utf-8").rstrip()
+        self.assertTrue(source.endswith("\nmain"))
+        harness = source.removesuffix("main") + "\nexit 0\n"
+        cases = (
+            ("-f", "--branch must not start with '-'"),
+            ("--orphan", "--branch must not start with '-'"),
+            ("-b", "--branch must not start with '-'"),
+            ("main branch", "--branch is not a valid Git branch name"),
+            ("main..next", "--branch is not a valid Git branch name"),
+            ("feature/x:y", "--branch is not a valid Git branch name"),
+            ("feature/x?", "--branch is not a valid Git branch name"),
+            ("feature/", "--branch is not a valid Git branch name"),
+            ("feature//x", "--branch is not a valid Git branch name"),
+            ("release.lock", "--branch is not a valid Git branch name"),
+            (".hidden", "--branch is not a valid Git branch name"),
+        )
+        for value, message in cases:
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    [BASH, "-s", "--", "--branch", value],
+                    input=harness.encode("utf-8"),
+                    capture_output=True,
+                    timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr.decode("utf-8"))
+
+    def test_accepts_valid_branch_names(self) -> None:
+        source = SCRIPT.read_text(encoding="utf-8").rstrip()
+        self.assertTrue(source.endswith("\nmain"))
+        harness = source.removesuffix("main") + '\nprintf "%s\\n" "$BRANCH"\n'
+        for value in ("main", "release-2026", "feature/x", "v1.2.3"):
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    [BASH, "-s", "--", "--branch", value],
+                    input=harness.encode("utf-8"),
+                    capture_output=True,
+                    timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.decode("utf-8").strip(), value)
+
     def _run_path_probe(self, root: Path, args: list, extra_env: dict, body: str) -> dict:
         source = SCRIPT.read_text(encoding="utf-8").rstrip()
         self.assertTrue(source.endswith("\nmain"))

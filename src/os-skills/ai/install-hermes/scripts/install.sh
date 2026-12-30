@@ -105,6 +105,29 @@ validate_path_option() {
     fi
 }
 
+validate_branch_name() {
+    local value="$1"
+    # Git branch names cannot start with "-", and git checkout would read
+    # such a value as an option (for example -f).
+    if [[ $value == -* ]]; then
+        echo "Error: --branch must not start with '-'" >&2
+        return 1
+    fi
+    # Refuse the characters and shapes git check-ref-format rejects.
+    if [[ $value == *[[:space:][:cntrl:]]* || $value == *'..'* || $value == *'@{'* \
+        || $value =~ [~^:?*\[\\] ]]; then
+        echo "Error: --branch is not a valid Git branch name: $value" >&2
+        return 1
+    fi
+    case "$value" in
+        ''|'.'|'..'|'@'|.*|*/|/*|*//*|*/.*|*.|*.lock|*.lock/*)
+            echo "Error: --branch is not a valid Git branch name: $value" >&2
+            return 1
+            ;;
+    esac
+    return 0
+}
+
 # Parse arguments
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -126,6 +149,7 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             validate_path_option "--branch" "$2"
+            validate_branch_name "$2" || exit 1
             BRANCH="$2"
             shift 2
             ;;
