@@ -41,8 +41,31 @@ def _read(path):
         return fh.read()
 
 
+def _iter_added_lines(patch):
+    """Yield the text of every added line inside the patch's hunks.
+
+    The ``+++`` file header and an added code line that itself begins with
+    ``++`` (``++counter;``) share the same prefix, so headers are skipped by
+    position instead: only a line before the file's first ``@@`` header is a
+    file header. Git emits ``+++`` once per file, before any hunk.
+    """
+    in_hunk = False
+    for line in patch.splitlines():
+        if line.startswith("diff --git "):
+            in_hunk = False
+        elif line.startswith("@@"):
+            in_hunk = True
+        elif in_hunk and line.startswith("+"):
+            yield line[1:]
+
+
+def _normalize_added_line(text):
+    """Collapse whitespace so indentation cannot hide a prompt match."""
+    return re.sub(r"\s+", " ", text.strip())
+
+
 def added_lines(patch):
-    """Added code lines of a unified diff, minus the ``+++`` header and trivia.
+    """Added code lines of a unified diff, minus headers and trivia.
 
     Whitespace is collapsed so indentation differences between patch and prompt
     cannot hide a match, and lines with fewer than four non-space characters
@@ -50,11 +73,10 @@ def added_lines(patch):
     by disclosure, and would inflate the hit ratio.
     """
     out = []
-    for ln in patch.splitlines():
-        if ln.startswith("+") and not ln.startswith("+++"):
-            body = re.sub(r"\s+", " ", ln[1:].strip())
-            if len(body.replace(" ", "")) >= 4:
-                out.append(body)
+    for text in _iter_added_lines(patch):
+        body = _normalize_added_line(text)
+        if len(body.replace(" ", "")) >= 4:
+            out.append(body)
     return out
 
 

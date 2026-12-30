@@ -165,3 +165,52 @@ def test_gold_files_skips_unreadable_and_embedded_headers(audit: ModuleType) -> 
         ]
     )
     assert audit.gold_files(patch) == {"real.py"}
+
+
+def test_added_line_metric_counts_plus_prefixed_code(tmp_path: Path) -> None:
+    prompts = tmp_path / "prompts"
+    prompts.mkdir()
+    patch = (
+        "diff --git a/counter.c b/counter.c\n"
+        "--- a/counter.c\n"
+        "+++ b/counter.c\n"
+        "@@ -1,2 +1,3 @@\n"
+        " int main(void) {\n"
+        "+    ++counter;\n"
+        "+    ++other();\n"
+        "-    return 0;\n"
+        "+    return counter;\n"
+        " }\n"
+    )
+    (prompts / "spell").write_text("++counter; ++other(); return counter;")
+    (tmp_path / "selection").write_text("spell\n")
+    (tmp_path / "datasets.py").write_text(
+        "import json, os\n"
+        "def load_dataset(name, split):\n"
+        "    return [dict(instance_id=k, patch=v) for k, v in json.loads(os.environ['AUDIT_GOLD']).items()]\n"
+    )
+    file = tmp_path / "audit.json"
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--prompts",
+            str(prompts),
+            "--instances",
+            str(tmp_path / "selection"),
+            "--out",
+            str(file),
+        ],
+        env={
+            **os.environ,
+            "PYTHONPATH": str(tmp_path),
+            "AUDIT_GOLD": json.dumps({"spell": patch}),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    row = json.loads(file.read_text())["instances"][0]
+    assert row["gold_added_lines"] == 3
+    assert row["gold_added_lines_in_prompt"] == 3
+    assert row["added_line_hit_ratio"] == 1.0
