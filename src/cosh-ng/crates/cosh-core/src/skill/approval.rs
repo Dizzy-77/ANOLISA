@@ -40,7 +40,7 @@ pub(crate) fn requires_approval(skill: &SkillConfig) -> bool {
 
 pub(crate) fn trust(skill: &SkillConfig) -> Result<(), String> {
     with_trust_lock(|| {
-        let mut state = load_state();
+        let mut state = load_state_checked()?;
         let pin = pin_for(skill);
         if !state.trusted.contains(&pin) {
             state.trusted.push(pin);
@@ -101,18 +101,20 @@ fn load_state() -> TrustedSkillState {
 }
 
 fn load_state_checked() -> Result<TrustedSkillState, String> {
+    let wrap = |error: std::io::Error| {
+        format!("cannot read skill trust state {TRUSTED_SKILLS_STATE}: {error}")
+    };
     let Some(dir) = states_dir() else {
         return Ok(TrustedSkillState::default());
     };
     let path = dir.join(TRUSTED_SKILLS_STATE);
-    let Some(file) =
-        crate::paths::open_optional_regular_file(&path).map_err(|error| error.to_string())?
-    else {
+    let Some(file) = crate::paths::open_optional_regular_file(&path).map_err(wrap)? else {
         return Ok(TrustedSkillState::default());
     };
-    let bytes = crate::paths::read_bounded_file(file, MAX_SKILL_STATE_BYTES)
-        .map_err(|error| error.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+    let bytes = crate::paths::read_bounded_file(file, MAX_SKILL_STATE_BYTES).map_err(wrap)?;
+    serde_json::from_slice(&bytes).map_err(|error| {
+        format!("cannot read skill trust state {TRUSTED_SKILLS_STATE}: {error}")
+    })
 }
 
 fn with_trust_lock<T>(transaction: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
@@ -258,6 +260,71 @@ mod tests {
             "a",
         );
         assert!(requires_approval(&skill));
+    }
+
+    #[test]
+    fn corrupt_store_is_not_overwritten_by_trust() {
+        let _lock = TEST_STATE_LOCK.lock().unwrap();
+        let states = tempfile::tempdir().unwrap();
+        let _env = EnvGuard::set(states.path());
+        let path = states.path().join(TRUSTED_SKILLS_STATE);
+        let corrupt = "{not valid json";
+        std::fs::write(&path, corrupt).unwrap();
+        let skill = skill(
+            "demo",
+            states.path().join("SKILL.md"),
+            SkillLevel::Project,
+            "a",
+        );
+
+        let error = trust(&skill)
+            .expect_err("trust must fail instead of overwriting a corrupt skill trust store");
+        assert!(error.contains(TRUSTED_SKILLS_STATE), "error={error}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), corrupt);
+        assert!(requires_approval(&skill));
+    }
+
+    #[test]
+    fn oversized_store_is_not_overwritten_by_trust() {
+        let _lock = TEST_STATE_LOCK.lock().unwrap();
+        let states = tempfile::tempdir().unwrap();
+        let _env = EnvGuard::set(states.path());
+        let path = states.path().join(TRUSTED_SKILLS_STATE);
+        let oversized = vec![b' '; (MAX_SKILL_STATE_BYTES as usize) + 1];
+        std::fs::write(&path, &oversized).unwrap();
+        let skill = skill(
+            "demo",
+            states.path().join("SKILL.md"),
+            SkillLevel::Project,
+            "a",
+        );
+
+        let error = trust(&skill).expect_err("trust must reject an oversized skill trust store");
+        assert!(error.contains(TRUSTED_SKILLS_STATE), "error={error}");
+        assert_eq!(std::fs::read(&path).unwrap().len(), oversized.len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_store_is_not_overwritten_by_trust() {
+        use std::os::unix::fs::symlink;
+
+        let _lock = TEST_STATE_LOCK.lock().unwrap();
+        let states = tempfile::tempdir().unwrap();
+        let _env = EnvGuard::set(states.path());
+        let missing = states.path().join("missing-target.json");
+        let path = states.path().join(TRUSTED_SKILLS_STATE);
+        symlink(&missing, &path).unwrap();
+        let skill = skill(
+            "demo",
+            states.path().join("SKILL.md"),
+            SkillLevel::Project,
+            "a",
+        );
+
+        assert!(trust(&skill).is_err());
+        assert!(path.symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(!missing.exists());
     }
 
     #[test]
