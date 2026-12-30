@@ -744,6 +744,7 @@ class TestAliyunEcsMetadata(unittest.TestCase):
         if not curl_bin:
             self.skipTest("curl not available")
         imds_requests: list[str] = []
+        state = {"instance_type": b"ecs.g6e.large"}
 
         class MockInstanceIMDS(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: object) -> None:
@@ -754,7 +755,7 @@ class TestAliyunEcsMetadata(unittest.TestCase):
                 routes = {
                     "/latest/meta-data/instance-id": b"i-bp1test",
                     "/latest/meta-data/region-id": b"cn-hangzhou",
-                    "/latest/meta-data/instance/instance-type": b"ecs.g6e.large",
+                    "/latest/meta-data/instance/instance-type": state["instance_type"],
                 }
                 body = routes.get(self.path)
                 payload = body if body is not None else b"404 Not Found"
@@ -772,13 +773,23 @@ class TestAliyunEcsMetadata(unittest.TestCase):
                     METADATA_DOC,
                     "### 2. 根据实例规格动态配置",
                     'printf "%s|%s\\n" "$INSTANCE_TYPE" "${WORKERS:-}"',
+                    b"ecs.g6e.large",
                     "ecs.g6e.large|4",
+                    ["/latest/meta-data/instance/instance-type"],
+                ),
+                (
+                    METADATA_DOC,
+                    "### 2. 根据实例规格动态配置",
+                    'printf "%s|%s\\n" "$INSTANCE_TYPE" "${WORKERS:-}"',
+                    b"ecs.g6e.xlarge",
+                    "ecs.g6e.xlarge|8",
                     ["/latest/meta-data/instance/instance-type"],
                 ),
                 (
                     SKILL_DOC,
                     "### 3. 获取实例元数据（ECS实例内）",
                     'printf "%s|%s|%s\\n" "$INSTANCE_ID" "$REGION_ID" "$INSTANCE_TYPE"',
+                    b"ecs.g6e.large",
                     "i-bp1test|cn-hangzhou|ecs.g6e.large",
                     [
                         "/latest/meta-data/instance-id",
@@ -787,9 +798,10 @@ class TestAliyunEcsMetadata(unittest.TestCase):
                     ],
                 ),
             )
-            for doc, heading, probe, expected_out, expected_paths in cases:
-                with self.subTest(doc=doc.name, heading=heading), tempfile.TemporaryDirectory() as tmp:
+            for doc, heading, probe, instance_type, expected_out, expected_paths in cases:
+                with self.subTest(doc=doc.name, heading=heading, instance_type=instance_type), tempfile.TemporaryDirectory() as tmp:
                     imds_requests.clear()
+                    state["instance_type"] = instance_type
                     snippet = extract_bash_block(doc, heading).replace(
                         "http://100.100.100.200", f"http://127.0.0.1:{imds_port}"
                     )
