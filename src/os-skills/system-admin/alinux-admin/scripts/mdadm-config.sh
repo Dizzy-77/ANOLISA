@@ -255,27 +255,31 @@ write_config() {
   TMP_MERGED=""
 }
 
-initramfs_token_count() {
-  local cmd_string="$1"
-  local -a tokens=()
-  read -ra tokens <<< "$cmd_string" || true
-  printf '%s\n' "${#tokens[@]}"
+has_initramfs_control_chars() {
+  local value="$1"
+  local LC_ALL=C
+  [[ "$value" == *[[:cntrl:]]* ]]
 }
 
 validate_initramfs_command() {
   local cmd_string="$1"
-  if [ "$(initramfs_token_count "$cmd_string")" -eq 0 ]; then
+  local LC_ALL=C
+  if [ -z "${cmd_string//[[:space:]]/}" ]; then
     echo "Empty initramfs command" >&2
     return 1
+  fi
+  if has_initramfs_control_chars "$cmd_string"; then
+    echo "Invalid initramfs command: must not contain control characters" >&2
+    return 2
   fi
   return 0
 }
 
 rebuild_initramfs() {
   local cmd_string="$1"
-  validate_initramfs_command "$cmd_string" || return 1
+  validate_initramfs_command "$cmd_string" || return "$?"
   local cmd=()
-  read -ra cmd <<< "$cmd_string" || true
+  read -r -a cmd <<< "$cmd_string" || true
   ${SUDO_CMD[@]+"${SUDO_CMD[@]}"} "${cmd[@]}" &
   wait_active_child
 }
@@ -308,7 +312,7 @@ main() {
 
   # An initramfs command that only has whitespace would run nothing at all,
   # so reject it before the config or its backup is touched.
-  validate_initramfs_command "$INITRAMFS_CMD" || return 1
+  validate_initramfs_command "$INITRAMFS_CMD" || return "$?"
 
   if [ "$dry_run" -eq 1 ]; then
     print_dry_run "$CONFIG_FILE"

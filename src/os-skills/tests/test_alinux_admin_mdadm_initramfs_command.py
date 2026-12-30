@@ -59,6 +59,8 @@ class MdadmInitramfsCommandTests(unittest.TestCase):
         text = REFERENCE.read_text(encoding="utf-8")
         self.assertIn("MDADM_INITRAMFS_CMD", text)
         self.assertIn("Empty initramfs command", text)
+        self.assertIn("Invalid initramfs command: must not contain control characters", text)
+        self.assertIn("状态码 2", text)
 
 
 if __name__ == "__main__":

@@ -545,6 +545,70 @@ class TestAlinuxAdminMdadmConfig(unittest.TestCase):
         self.assertEqual(dracut_calls, [])
         self.assertEqual(sudo_calls, [])
 
+    def test_multiline_initramfs_command_is_rejected_before_write(self) -> None:
+        cases = (
+            "dracut -f\nfalse",
+            "\nfalse",
+            "  \n  dracut -f",
+            "dracut -f\rfalse",
+            "dracut -f\x01false",
+        )
+        for value in cases:
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                config = root / "etc" / "mdadm.conf"
+                proc, mdadm_calls, dracut_calls, sudo_calls = run_mdadm_config(
+                    root,
+                    self.bash,
+                    "--config",
+                    config.as_posix(),
+                    extra_env={"MDADM_INITRAMFS_CMD": value},
+                )
+                self.assertFalse(config.exists())
+                self.assertFalse((root / "etc").exists())
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+                self.assertIn("control characters", proc.stderr)
+                self.assertEqual(mdadm_calls, [])
+                self.assertEqual(dracut_calls, [])
+                self.assertEqual(sudo_calls, [])
+
+    def test_initramfs_rejection_preserves_existing_config_and_backup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            config = root / "etc" / "mdadm.conf"
+            backup = root / "etc" / "mdadm.conf.bak"
+            config.parent.mkdir(parents=True)
+            config.write_text("ARRAY /dev/md0 metadata=1.2 UUID=old\n", encoding="utf-8")
+            backup.write_text("ARRAY /dev/md0 metadata=1.2 UUID=older\n", encoding="utf-8")
+            before = (config.read_bytes(), backup.read_bytes())
+            proc, mdadm_calls, dracut_calls, sudo_calls = run_mdadm_config(
+                root,
+                self.bash,
+                "--config",
+                config.as_posix(),
+                extra_env={"MDADM_INITRAMFS_CMD": "dracut -f\nfalse"},
+            )
+            self.assertEqual((config.read_bytes(), backup.read_bytes()), before)
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertEqual(mdadm_calls, [])
+        self.assertEqual(dracut_calls, [])
+        self.assertEqual(sudo_calls, [])
+
+    def test_initramfs_backslashes_are_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            config = root / "etc" / "mdadm.conf"
+            proc, _, dracut_calls, _ = run_mdadm_config(
+                root,
+                self.bash,
+                "--config",
+                config.as_posix(),
+                extra_env={"MDADM_INITRAMFS_CMD": "echo \\foo"},
+            )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "\\foo")
+        self.assertEqual(dracut_calls, [])
+
     def test_help_documents_root_and_merge_semantics(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
