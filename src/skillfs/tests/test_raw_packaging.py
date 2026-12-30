@@ -46,7 +46,10 @@ class SkillfsPackagingTests(unittest.TestCase):
         self.arch = arch
         blob = bytearray(64)
         blob[:6] = b"\x7fELF\x02\x01"
+        struct.pack_into("<H", blob, 16, 2)
         struct.pack_into("<H", blob, 18, {"x86_64": 62, "aarch64": 183}[arch])
+        struct.pack_into("<I", blob, 20, 1)
+        struct.pack_into("<H", blob, 52, 64)
         self.binary.write_bytes(blob)
         self.binary.chmod(0o755)
         self.metadata.write_text(
@@ -155,6 +158,24 @@ class SkillfsPackagingTests(unittest.TestCase):
         result = self.pack(TARGET_ARCH="aarch64")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("ELF architecture", result.stderr)
+
+    def test_non_executable_elf_type_rejected(self) -> None:
+        blob = bytearray(self.binary.read_bytes())
+        struct.pack_into("<H", blob, 16, 1)
+        self.binary.write_bytes(blob)
+        result = self.pack()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ELF type", result.stderr)
+
+    def test_truncated_elf_program_headers_rejected(self) -> None:
+        blob = bytearray(self.binary.read_bytes())
+        struct.pack_into("<Q", blob, 32, 64)
+        struct.pack_into("<H", blob, 54, 56)
+        struct.pack_into("<H", blob, 56, 1)
+        self.binary.write_bytes(blob)
+        result = self.pack()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("program headers", result.stderr)
 
     def test_binary_hash_mismatch(self) -> None:
         self.binary.write_bytes(self.binary.read_bytes() + b"changed")

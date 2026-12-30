@@ -55,3 +55,11 @@ scripts/test.sh   # e2e FUSE mount; skips itself if fuse3 / /dev/fuse is missing
 ```
 
 This FUSE smoke test is **required** when changing filesystem-layer code.
+
+## 6. Raw Packaging Verification
+
+`packaging/raw/verify-binaries.py` validates prebuilt ELF headers before
+packaging: files must be current 64-bit little-endian executables or PIE
+executables (`ET_EXEC`/`ET_DYN`) with intact program-header bounds and the
+requested architecture. Fixture binaries must carry a valid `e_version` and
+`e_ehsize` as well as matching `e_type` and `e_machine`.
