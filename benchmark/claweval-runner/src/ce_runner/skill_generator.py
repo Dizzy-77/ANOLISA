@@ -116,6 +116,25 @@ def _expand_openclaw_path(value: str | Path, *, label: str = "path") -> Path:
     return resolved
 
 
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{index}" for index in range(1, 10)),
+        *(f"LPT{index}" for index in range(1, 10)),
+    }
+)
+
+
+def _unsafe_windows_name(name: str) -> bool:
+    """Reject a final component Windows would retarget or rewrite."""
+    if not name or name in (".", ".."):
+        return False
+    return name.endswith(".") or name.split(".", 1)[0].rstrip(" .").upper() in _WINDOWS_RESERVED_NAMES
+
+
 def _validate_config_target(path: Path, raw: str | Path | None = None) -> None:
     """Reject directory targets, broken symlinks, non-regular files, and bad ancestors."""
     seps = _platform_separators()
@@ -127,6 +146,10 @@ def _validate_config_target(path: Path, raw: str | Path | None = None) -> None:
         or any(raw_text.endswith((f"{s}.", f"{s}..")) for s in seps)
     ):
         raise ValueError(f"openclaw config path is a directory: {raw_text}")
+    if _unsafe_windows_name(path.name):
+        raise ValueError(
+            f"openclaw config path must not name a Windows device or end with a dot: {raw_text}"
+        )
     try:
         st = os.lstat(path)
     except FileNotFoundError:
