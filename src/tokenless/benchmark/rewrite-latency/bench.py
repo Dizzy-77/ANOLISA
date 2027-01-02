@@ -493,7 +493,7 @@ def write_report(output: Path, report: dict, created: list[Path]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--variant", action="append", required=True, metavar="LABEL=PLUGIN_ROOT"
     )

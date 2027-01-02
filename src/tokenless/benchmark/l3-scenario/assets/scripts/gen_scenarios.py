@@ -331,7 +331,7 @@ def build_tool_schemas() -> list[dict[str, Any]]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--headroom", required=True, type=pathlib.Path,
                         help="local reference checkout providing the generators")
     parser.add_argument("--out", type=pathlib.Path,

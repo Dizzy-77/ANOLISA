@@ -422,7 +422,7 @@ def load_reports(evals: str, runs: str | None = None, allow_legacy: bool = False
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     ap.add_argument(
         "--evals",
         default=f"{L4}/runs",

@@ -19,6 +19,7 @@ from .semantic import attach
 
 def parser():
     result = argparse.ArgumentParser(
+        allow_abbrev=False,
         description="从任意 L1–L4 子集生成两份独立结果报告，不调用模型"
     )
     for layer in ("l1", "l2", "l3", "l4"):

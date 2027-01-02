@@ -391,7 +391,7 @@ def measure(entry: dict, samples: int, encoder) -> dict:
 
 def main() -> None:
     global FACT_CHECKER
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--cases", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--samples", type=int, default=100)
