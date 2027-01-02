@@ -107,7 +107,9 @@ def response(data: dict) -> ToolResult:
         data.get("status", ""),
         data.get("is_error") is True
         or (wrapper is not None and wrapper.get("isError") is True),
-        process_result(value) if tool in SHELL_TOOLS else None,
+        process_result(value)
+        if tool in SHELL_TOOLS and not (wrapper is not None and isinstance(value, str))
+        else None,
     )
     return ToolResult(
         value,
