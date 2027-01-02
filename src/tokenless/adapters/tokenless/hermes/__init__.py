@@ -376,8 +376,9 @@ def _can_replace(structured: dict | list | None, output: Any, *, lossless: bool)
 
 def _with_error_context(result: str, context: str) -> str | None:
     """Add a Core diagnostic to a failed result without breaking its JSON."""
-    parsed = _parse_json(result)
-    if parsed is None:
+    try:
+        parsed = json.loads(result)
+    except (ValueError, RecursionError):
         return f"{result}\n\n{context}"
     # Only an object has room for another field. Splice it into the original
     # text, so every host field keeps its exact spelling.
